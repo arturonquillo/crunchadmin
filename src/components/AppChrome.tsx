@@ -87,7 +87,8 @@ export function AppChrome({
   }
 
   const drawerLinks = [
-    { href: "/", label: t("home"), hint: t("homeHint") },
+    // "/" is the public marketing landing on lecrunch.com.br — panel home is /qrs.
+    { href: "/qrs", label: t("home"), hint: t("homeHint") },
     { href: "/chat", label: t("chat"), hint: t("chatHint") },
     { href: "/pendientes", label: t("pendientes"), hint: t("pendientesHint") },
     { href: "/inventario", label: t("inventario"), hint: t("inventarioHint") },
@@ -125,7 +126,7 @@ export function AppChrome({
         >
           <IconMenu open={drawerOpen} />
         </button>
-        <Link href="/" className="brand">
+        <Link href="/qrs" className="brand">
           <span className="brand-mark" aria-hidden />
           <span className="brand-name">Crunchadmin</span>
         </Link>
