@@ -14,6 +14,7 @@ import {
   putReviewReply,
   refreshAccessToken,
   starRatingToInt,
+  toReviewsLocationParent,
 } from "@/lib/google-reviews/client";
 import {
   MOCK_LOCATIONS,
@@ -194,7 +195,8 @@ export async function connectWithOAuthCode(code: string) {
     const locs = await listLocations(tokens.access_token, account.name);
     for (const loc of locs) {
       locationsFlat.push({
-        locationName: loc.name,
+        // Reviews API v1alpha parents are locations/{id} (no accounts/ prefix).
+        locationName: toReviewsLocationParent(loc.name),
         title: loc.title || loc.name,
         address: formatLocationAddress(loc),
         placeId: loc.metadata?.placeId || null,

@@ -62,7 +62,7 @@ export function googleSetupHints(): string[] {
     "También registrá https://lecrunch.com.br/api/reviews/oauth/callback y https://test2.lecrunch.com.br/api/reviews/oauth/callback si usás esos hosts."
   );
   hints.push(
-    "Biblioteca (buscar EXACTO): «My Business Account Management API», «My Business Business Information API», «Google My Business API» (host mybusiness.googleapis.com/v4). Pedí Basic API Access si Google My Business API no aparece. No uses «Business Profile Reviews API» (v1alpha) — Crunchadmin aún no la llama."
+    "Biblioteca (buscar EXACTO): «My Business Account Management API», «My Business Business Information API», «Business Profile Reviews API» (businessprofilereviews.googleapis.com / v1alpha). Ya no hace falta «Google My Business API» (legacy) para este módulo."
   );
   hints.push(
     `Scopes: ${GOOGLE_GBP_SCOPES.join(" ")}`

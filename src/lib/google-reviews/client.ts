@@ -109,13 +109,13 @@ async function gbpGet<T>(url: string, accessToken: string): Promise<T> {
   return (text ? JSON.parse(text) : {}) as T;
 }
 
-async function gbpPut<T>(
+async function gbpPatch<T>(
   url: string,
   accessToken: string,
   body: unknown
 ): Promise<T> {
   const res = await fetch(url, {
-    method: "PUT",
+    method: "PATCH",
     headers: {
       Authorization: `Bearer ${accessToken}`,
       "Content-Type": "application/json",
@@ -124,7 +124,7 @@ async function gbpPut<T>(
   });
   const text = await res.text();
   if (!res.ok) {
-    throw new GoogleApiError(`GBP PUT ${res.status}`, res.status, text);
+    throw new GoogleApiError(`GBP PATCH ${res.status}`, res.status, text);
   }
   return (text ? JSON.parse(text) : {}) as T;
 }
@@ -140,12 +140,13 @@ export type GbpLocation = {
 export type GbpReview = {
   name: string;
   reviewId?: string;
-  reviewer?: { displayName?: string; profilePhotoUrl?: string };
-  starRating?: string;
+  reviewer?: { displayName?: string; profilePhotoUri?: string; profilePhotoUrl?: string };
+  /** v1alpha: integer 1–5; legacy v4 used ONE…FIVE enums */
+  starRating?: string | number;
   comment?: string;
   createTime?: string;
   updateTime?: string;
-  reviewReply?: { comment?: string; updateTime?: string };
+  reviewReply?: { name?: string; comment?: string; updateTime?: string };
 };
 
 const STAR_MAP: Record<string, number> = {
@@ -163,6 +164,26 @@ export function starRatingToInt(raw?: string | number | null): number {
   if (STAR_MAP[key]) return STAR_MAP[key];
   const n = Number(raw);
   return Number.isFinite(n) ? Math.min(5, Math.max(1, n)) : 0;
+}
+
+/**
+ * Reviews API v1alpha parents are `locations/{locationId}` (no account prefix).
+ * Business Information may return either form; normalize before reviews calls.
+ */
+export function toReviewsLocationParent(locationName: string): string {
+  const raw = locationName.trim().replace(/^\/+/, "");
+  const m = raw.match(/(locations\/[^/]+)/);
+  if (m) return m[1];
+  if (raw.startsWith("locations/")) return raw;
+  return `locations/${raw}`;
+}
+
+/** Ensure review resource is `locations/.../reviews/...` (drop accounts/ if present). */
+export function toReviewsReviewName(reviewName: string): string {
+  const raw = reviewName.trim().replace(/^\/+/, "");
+  const m = raw.match(/(locations\/[^/]+\/reviews\/[^/]+)/);
+  if (m) return m[1];
+  return raw;
 }
 
 export async function listAccounts(accessToken: string): Promise<GbpAccount[]> {
@@ -191,25 +212,47 @@ export async function listLocations(
   return data.locations || [];
 }
 
+/**
+ * Business Profile Reviews API (v1alpha) — list reviews for a location.
+ * Does not use legacy mybusiness.googleapis.com/v4.
+ */
 export async function listReviews(
   accessToken: string,
   locationName: string
 ): Promise<GbpReview[]> {
-  // Reviews still live on the legacy My Business v4 API.
-  const data = await gbpGet<{ reviews?: GbpReview[] }>(
-    `https://mybusiness.googleapis.com/v4/${locationName}/reviews`,
-    accessToken
-  );
-  return data.reviews || [];
+  const parent = toReviewsLocationParent(locationName);
+  const reviews: GbpReview[] = [];
+  let pageToken: string | undefined;
+  do {
+    const params = new URLSearchParams({
+      pageSize: "50",
+      orderBy: "updateTime desc",
+    });
+    if (pageToken) params.set("pageToken", pageToken);
+    const data = await gbpGet<{
+      reviews?: GbpReview[];
+      nextPageToken?: string;
+    }>(
+      `https://businessprofilereviews.googleapis.com/v1alpha/${parent}/reviews?${params}`,
+      accessToken
+    );
+    reviews.push(...(data.reviews || []));
+    pageToken = data.nextPageToken || undefined;
+  } while (pageToken);
+  return reviews;
 }
 
+/**
+ * Create/update owner reply via Reviews API v1alpha (PATCH …/reply).
+ */
 export async function putReviewReply(
   accessToken: string,
   reviewName: string,
   comment: string
-): Promise<{ comment?: string; updateTime?: string }> {
-  return gbpPut(
-    `https://mybusiness.googleapis.com/v4/${reviewName}/reply`,
+): Promise<{ comment?: string; updateTime?: string; name?: string }> {
+  const name = `${toReviewsReviewName(reviewName)}/reply`;
+  return gbpPatch(
+    `https://businessprofilereviews.googleapis.com/v1alpha/${name}`,
     accessToken,
     { comment }
   );

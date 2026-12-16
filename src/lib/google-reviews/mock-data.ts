@@ -1,13 +1,13 @@
 export const MOCK_LOCATIONS = [
   {
-    locationName: "accounts/mock-acct/locations/mock-loc-1",
+    locationName: "locations/mock-loc-1",
     title: "Le Crunch — Ponta Verde",
     address: "Av. da Paz, Maceió — AL",
     placeId: "ChIJmockLeCrunchPV",
     isSelected: true,
   },
   {
-    locationName: "accounts/mock-acct/locations/mock-loc-2",
+    locationName: "locations/mock-loc-2",
     title: "Le Crunch — Delivery Hub",
     address: "Maceió — AL",
     placeId: "ChIJmockLeCrunchDH",
@@ -26,7 +26,7 @@ export type MockReviewSeed = {
 
 export const MOCK_REVIEWS: MockReviewSeed[] = [
   {
-    reviewName: "accounts/mock-acct/locations/mock-loc-1/reviews/r1",
+    reviewName: "locations/mock-loc-1/reviews/r1",
     reviewerName: "Camila R.",
     starRating: 5,
     comment:
@@ -34,7 +34,7 @@ export const MOCK_REVIEWS: MockReviewSeed[] = [
     daysAgo: 1,
   },
   {
-    reviewName: "accounts/mock-acct/locations/mock-loc-1/reviews/r2",
+    reviewName: "locations/mock-loc-1/reviews/r2",
     reviewerName: "Pedro Almeida",
     starRating: 4,
     comment:
@@ -42,7 +42,7 @@ export const MOCK_REVIEWS: MockReviewSeed[] = [
     daysAgo: 2,
   },
   {
-    reviewName: "accounts/mock-acct/locations/mock-loc-1/reviews/r3",
+    reviewName: "locations/mock-loc-1/reviews/r3",
     reviewerName: "Juliana M.",
     starRating: 2,
     comment:
@@ -50,7 +50,7 @@ export const MOCK_REVIEWS: MockReviewSeed[] = [
     daysAgo: 3,
   },
   {
-    reviewName: "accounts/mock-acct/locations/mock-loc-1/reviews/r4",
+    reviewName: "locations/mock-loc-1/reviews/r4",
     reviewerName: "Rafael S.",
     starRating: 5,
     comment: "Melhor custo-benefício da região. Voltarei com certeza!",
@@ -59,7 +59,7 @@ export const MOCK_REVIEWS: MockReviewSeed[] = [
       "Rafael, obrigado pelo carinho! Foi um prazer te receber — te esperamos de novo em breve.",
   },
   {
-    reviewName: "accounts/mock-acct/locations/mock-loc-1/reviews/r5",
+    reviewName: "locations/mock-loc-1/reviews/r5",
     reviewerName: "Ana Beatriz",
     starRating: 3,
     comment: "Ambiente bom, mas a fila estava grande no sábado à noite.",
