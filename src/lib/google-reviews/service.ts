@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import {
+  GBP_ACCESS_REQUEST_URL,
   GOOGLE_GBP_SCOPES,
   googleSetupHints,
   isGoogleConfigured,
@@ -7,7 +8,10 @@ import {
 import {
   exchangeCodeForTokens,
   fetchGoogleUserInfo,
+  formatGbpError,
   formatLocationAddress,
+  GoogleApiError,
+  isQuotaOrAccessError,
   listAccounts,
   listLocations,
   listReviews,
@@ -118,9 +122,13 @@ export async function getConnectionStatus(): Promise<ReviewsConnectionStatus> {
       selectedLocation: null,
       locations: [],
       setupHints: configured ? [] : googleSetupHints(),
+      gbpAccessBlocked: false,
+      gbpAccessRequestUrl: GBP_ACCESS_REQUEST_URL,
+      discoveryWarning: null,
     };
   }
   const locations = conn.locations.map(mapLocation);
+  const noLocations = locations.length === 0 && !conn.isMock;
   return {
     configured,
     connected: true,
@@ -133,6 +141,12 @@ export async function getConnectionStatus(): Promise<ReviewsConnectionStatus> {
     selectedLocation: locations.find((l) => l.isSelected) || locations[0] || null,
     locations,
     setupHints: configured || conn.isMock ? [] : googleSetupHints(),
+    // Heuristic: real OAuth with zero locations usually means discovery hit 429/403.
+    gbpAccessBlocked: noLocations,
+    gbpAccessRequestUrl: GBP_ACCESS_REQUEST_URL,
+    discoveryWarning: noLocations
+      ? "Cuenta Google conectada, pero no hay ubicaciones (suele ser cuota 0 / Basic API Access pendiente)."
+      : null,
   };
 }
 
@@ -177,30 +191,68 @@ async function getValidAccessToken(conn: {
   }
 }
 
-export async function connectWithOAuthCode(code: string) {
+export type ConnectOAuthResult = {
+  connectionId: string;
+  locationsCount: number;
+  discoveryWarning: string | null;
+  gbpAccessBlocked: boolean;
+};
+
+/**
+ * Persist OAuth tokens even if Account Management / locations return 429.
+ * Previously a 429 on accounts.list aborted before saving → UI stuck on connect.
+ */
+export async function connectWithOAuthCode(code: string): Promise<ConnectOAuthResult> {
   if (!isGoogleConfigured()) {
     throw new Error("Google no configurado: faltan GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET");
   }
   const tokens = await exchangeCodeForTokens(code);
   const me = await fetchGoogleUserInfo(tokens.access_token);
-  const accounts = await listAccounts(tokens.access_token);
+
   const locationsFlat: {
     locationName: string;
     title: string;
     address: string | null;
     placeId: string | null;
   }[] = [];
+  let discoveryWarning: string | null = null;
+  let gbpAccessBlocked = false;
 
-  for (const account of accounts.slice(0, 5)) {
-    const locs = await listLocations(tokens.access_token, account.name);
-    for (const loc of locs) {
-      locationsFlat.push({
-        // Reviews API v1alpha parents are locations/{id} (no accounts/ prefix).
-        locationName: toReviewsLocationParent(loc.name),
-        title: loc.title || loc.name,
-        address: formatLocationAddress(loc),
-        placeId: loc.metadata?.placeId || null,
-      });
+  try {
+    // Single pass, no retries — 429 means stop.
+    const accounts = await listAccounts(tokens.access_token);
+    for (const account of accounts.slice(0, 5)) {
+      try {
+        const locs = await listLocations(tokens.access_token, account.name);
+        for (const loc of locs) {
+          locationsFlat.push({
+            locationName: toReviewsLocationParent(loc.name),
+            title: loc.title || loc.name,
+            address: formatLocationAddress(loc),
+            placeId: loc.metadata?.placeId || null,
+          });
+        }
+      } catch (e) {
+        if (isQuotaOrAccessError(e)) {
+          gbpAccessBlocked = true;
+          discoveryWarning =
+            e instanceof GoogleApiError
+              ? formatGbpError(e)
+              : "Cuota GBP al listar ubicaciones (429/403).";
+          break;
+        }
+        throw e;
+      }
+    }
+  } catch (e) {
+    if (isQuotaOrAccessError(e)) {
+      gbpAccessBlocked = true;
+      discoveryWarning =
+        e instanceof GoogleApiError
+          ? formatGbpError(e)
+          : "Cuota GBP al listar cuentas (429/403).";
+    } else {
+      throw e;
     }
   }
 
@@ -235,7 +287,84 @@ export async function connectWithOAuthCode(code: string) {
     },
     include: { locations: true },
   });
-  return conn;
+
+  if (gbpAccessBlocked && !discoveryWarning) {
+    discoveryWarning =
+      "Cuenta conectada sin ubicaciones — pedí Basic API Access (cuota 0 → 429).";
+  }
+
+  return {
+    connectionId: conn.id,
+    locationsCount: conn.locations.length,
+    discoveryWarning,
+    gbpAccessBlocked,
+  };
+}
+
+/** Re-run account/location discovery for an existing real connection. */
+export async function refreshLocationsDiscovery(): Promise<{
+  locationsCount: number;
+  discoveryWarning: string | null;
+  gbpAccessBlocked: boolean;
+}> {
+  const conn = await requireConnection();
+  if (conn.isMock) {
+    return { locationsCount: conn.locations.length, discoveryWarning: null, gbpAccessBlocked: false };
+  }
+  const token = await getValidAccessToken(conn);
+  const locationsFlat: {
+    locationName: string;
+    title: string;
+    address: string | null;
+    placeId: string | null;
+  }[] = [];
+  try {
+    const accounts = await listAccounts(token);
+    for (const account of accounts.slice(0, 5)) {
+      const locs = await listLocations(token, account.name);
+      for (const loc of locs) {
+        locationsFlat.push({
+          locationName: toReviewsLocationParent(loc.name),
+          title: loc.title || loc.name,
+          address: formatLocationAddress(loc),
+          placeId: loc.metadata?.placeId || null,
+        });
+      }
+    }
+  } catch (e) {
+    if (isQuotaOrAccessError(e)) {
+      return {
+        locationsCount: 0,
+        gbpAccessBlocked: true,
+        discoveryWarning:
+          e instanceof GoogleApiError
+            ? formatGbpError(e)
+            : "Cuota GBP (429/403) al refrescar ubicaciones.",
+      };
+    }
+    throw e;
+  }
+
+  await prisma.googleReview.deleteMany({});
+  await prisma.googleLocation.deleteMany({ where: { connectionId: conn.id } });
+  for (let i = 0; i < locationsFlat.length; i++) {
+    const l = locationsFlat[i];
+    await prisma.googleLocation.create({
+      data: {
+        connectionId: conn.id,
+        locationName: l.locationName,
+        title: l.title,
+        address: l.address,
+        placeId: l.placeId,
+        isSelected: i === 0,
+      },
+    });
+  }
+  return {
+    locationsCount: locationsFlat.length,
+    discoveryWarning: null,
+    gbpAccessBlocked: false,
+  };
 }
 
 export async function connectMock() {
@@ -330,7 +459,20 @@ async function selectedLocationOrThrow() {
 }
 
 export async function syncReviews(): Promise<ReviewsListPayload> {
-  const { conn, loc } = await selectedLocationOrThrow();
+  let conn = await requireConnection();
+  if (!conn.isMock && conn.locations.length === 0) {
+    const discovery = await refreshLocationsDiscovery();
+    if (discovery.gbpAccessBlocked) {
+      throw new Error(
+        discovery.discoveryWarning ||
+          "Cuota GBP 429 — pedí Basic API Access antes de sincronizar."
+      );
+    }
+    conn = await requireConnection();
+  }
+  const loc =
+    conn.locations.find((l) => l.isSelected) || conn.locations[0] || null;
+  if (!loc) throw new Error("No hay ubicación Google seleccionada");
 
   if (conn.isMock) {
     // Re-seed missing mock rows if wiped; otherwise return current list.

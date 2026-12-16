@@ -8,11 +8,55 @@ import {
 export class GoogleApiError extends Error {
   status: number;
   body: string;
-  constructor(message: string, status: number, body: string) {
+  service: string;
+  path: string;
+  constructor(
+    message: string,
+    status: number,
+    body: string,
+    service = "",
+    path = ""
+  ) {
     super(message);
     this.status = status;
     this.body = body;
+    this.service = service;
+    this.path = path;
   }
+}
+
+function classifyGbpUrl(url: string): { service: string; path: string } {
+  try {
+    const u = new URL(url);
+    const host = u.hostname;
+    let service = host;
+    if (host.includes("accountmanagement")) service = "Account Management";
+    else if (host.includes("businessinformation")) service = "Business Information";
+    else if (host.includes("businessprofilereviews")) service = "Business Profile Reviews";
+    else if (host.includes("mybusiness.googleapis")) service = "Google My Business (legacy)";
+    return { service, path: u.pathname };
+  } catch {
+    return { service: "GBP", path: "" };
+  }
+}
+
+/** Human message for UI; never include tokens or full response bodies. */
+export function formatGbpError(err: GoogleApiError): string {
+  if (err.status === 429) {
+    return (
+      `Cuota GBP agotada o sin acceso aprobado (HTTP 429) en ${err.service || "GBP"}. ` +
+      `OAuth puede estar OK, pero Google bloquea Account Management / Reviews hasta Basic API Access. ` +
+      `Pedí acceso: https://developers.google.com/my-business/content/prereqs#request-access`
+    );
+  }
+  if (err.status === 403) {
+    return `Permiso denegado (HTTP 403) en ${err.service || "GBP"}. Revisá scopes business.manage y rol en Business Profile.`;
+  }
+  return `Error GBP ${err.status} en ${err.service || "API"}${err.path ? ` (${err.path})` : ""}`;
+}
+
+export function isQuotaOrAccessError(err: unknown): boolean {
+  return err instanceof GoogleApiError && (err.status === 429 || err.status === 403);
 }
 
 export function oauthDialogUrl(state: string): string {
@@ -99,12 +143,22 @@ export async function fetchGoogleUserInfo(accessToken: string): Promise<{
 }
 
 async function gbpGet<T>(url: string, accessToken: string): Promise<T> {
+  const { service, path } = classifyGbpUrl(url);
   const res = await fetch(url, {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
   const text = await res.text();
   if (!res.ok) {
-    throw new GoogleApiError(`GBP GET ${res.status}`, res.status, text);
+    // Soften: never retry from here; callers must not loop on 429.
+    throw new GoogleApiError(
+      formatGbpError(
+        new GoogleApiError(`GBP GET ${res.status}`, res.status, text, service, path)
+      ),
+      res.status,
+      text.slice(0, 500),
+      service,
+      path
+    );
   }
   return (text ? JSON.parse(text) : {}) as T;
 }
@@ -114,6 +168,7 @@ async function gbpPatch<T>(
   accessToken: string,
   body: unknown
 ): Promise<T> {
+  const { service, path } = classifyGbpUrl(url);
   const res = await fetch(url, {
     method: "PATCH",
     headers: {
@@ -124,7 +179,15 @@ async function gbpPatch<T>(
   });
   const text = await res.text();
   if (!res.ok) {
-    throw new GoogleApiError(`GBP PATCH ${res.status}`, res.status, text);
+    throw new GoogleApiError(
+      formatGbpError(
+        new GoogleApiError(`GBP PATCH ${res.status}`, res.status, text, service, path)
+      ),
+      res.status,
+      text.slice(0, 500),
+      service,
+      path
+    );
   }
   return (text ? JSON.parse(text) : {}) as T;
 }
@@ -223,22 +286,32 @@ export async function listReviews(
   const parent = toReviewsLocationParent(locationName);
   const reviews: GbpReview[] = [];
   let pageToken: string | undefined;
-  do {
+  // Soften pagination: stop immediately on 429 (no aggressive retries).
+  for (let page = 0; page < 20; page++) {
     const params = new URLSearchParams({
       pageSize: "50",
       orderBy: "updateTime desc",
     });
     if (pageToken) params.set("pageToken", pageToken);
-    const data = await gbpGet<{
-      reviews?: GbpReview[];
-      nextPageToken?: string;
-    }>(
-      `https://businessprofilereviews.googleapis.com/v1alpha/${parent}/reviews?${params}`,
-      accessToken
-    );
-    reviews.push(...(data.reviews || []));
-    pageToken = data.nextPageToken || undefined;
-  } while (pageToken);
+    try {
+      const data = await gbpGet<{
+        reviews?: GbpReview[];
+        nextPageToken?: string;
+      }>(
+        `https://businessprofilereviews.googleapis.com/v1alpha/${parent}/reviews?${params}`,
+        accessToken
+      );
+      reviews.push(...(data.reviews || []));
+      pageToken = data.nextPageToken || undefined;
+      if (!pageToken) break;
+    } catch (e) {
+      if (e instanceof GoogleApiError && e.status === 429) {
+        if (reviews.length) return reviews;
+        throw e;
+      }
+      throw e;
+    }
+  }
   return reviews;
 }
 

@@ -7,6 +7,10 @@ const DEFAULT_SCOPES = [
 
 export const GOOGLE_GBP_SCOPES = DEFAULT_SCOPES;
 
+/** Owner must request Basic API Access when GBP returns 429 / 0 QPM quota. */
+export const GBP_ACCESS_REQUEST_URL =
+  "https://developers.google.com/my-business/content/prereqs#request-access";
+
 export function getGoogleClientId(): string | null {
   const v = process.env.GOOGLE_CLIENT_ID?.trim();
   return v || null;

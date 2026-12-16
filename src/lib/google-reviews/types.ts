@@ -48,6 +48,10 @@ export type ReviewsConnectionStatus = {
   selectedLocation: GoogleLocationDto | null;
   locations: GoogleLocationDto[];
   setupHints: string[];
+  /** True when OAuth token exists but GBP returned 429/403 (often 0 QPM / no Basic API Access). */
+  gbpAccessBlocked?: boolean;
+  gbpAccessRequestUrl?: string;
+  discoveryWarning?: string | null;
 };
 
 export type ReviewsListPayload = {

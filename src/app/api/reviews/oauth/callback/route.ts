@@ -25,17 +25,23 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    await runWithPrisma(() => connectWithOAuthCode(code));
+    const result = await runWithPrisma(() => connectWithOAuthCode(code));
+    const params = new URLSearchParams({ connected: "1" });
+    if (result.gbpAccessBlocked) {
+      params.set("gbp", "quota");
+    }
+    if (result.discoveryWarning) {
+      params.set("warning", result.discoveryWarning.slice(0, 220));
+    }
+    const res = NextResponse.redirect(`${base}/reviews?${params.toString()}`);
+    res.cookies.set("crunchadmin_google_oauth", "", { path: "/", maxAge: 0 });
+    return res;
   } catch (e) {
     const msg = e instanceof Error ? e.message : "OAuth falló";
     const res = NextResponse.redirect(
-      `${base}/reviews?error=${encodeURIComponent(msg.slice(0, 180))}`
+      `${base}/reviews?error=${encodeURIComponent(msg.slice(0, 220))}`
     );
     res.cookies.set("crunchadmin_google_oauth", "", { path: "/", maxAge: 0 });
     return res;
   }
-
-  const res = NextResponse.redirect(`${base}/reviews?connected=1`);
-  res.cookies.set("crunchadmin_google_oauth", "", { path: "/", maxAge: 0 });
-  return res;
 }

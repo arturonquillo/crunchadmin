@@ -53,7 +53,7 @@ export function ReviewsConsole() {
     setError(null);
     try {
       const st = await loadStatus();
-      if (st.connected) await loadList();
+      if (st.connected && st.locations.length > 0) await loadList();
       else setList(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : t("loadError"));
@@ -69,8 +69,12 @@ export function ReviewsConsole() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const err = params.get("error");
+    const warning = params.get("warning");
+    const gbp = params.get("gbp");
     if (err) setError(err);
-  }, []);
+    else if (warning) setError(warning);
+    else if (gbp === "quota") setError(t("quotaBlocked"));
+  }, [t]);
 
   async function connectMock() {
     setBusy(true);
@@ -255,7 +259,9 @@ export function ReviewsConsole() {
         </div>
       </div>
 
-      {error ? <p className="form-error">{error}</p> : null}
+      {error && !(status?.connected && status?.gbpAccessBlocked) ? (
+        <p className="form-error">{error}</p>
+      ) : null}
       {loading ? <p className="ads-muted">{tc("loading")}</p> : null}
 
       {!loading && status && !status.connected ? (
@@ -295,15 +301,39 @@ export function ReviewsConsole() {
       {!loading && status?.connected ? (
         <>
           {status.mock ? <p className="banner warn">{t("mockBanner")}</p> : null}
+          {status.gbpAccessBlocked || !status.locations.length ? (
+            <div className="banner warn reviews-quota-banner">
+              <p>
+                <strong>{t("connectedAs")}</strong>{" "}
+                {status.googleEmail || status.googleName || "Google"}
+              </p>
+              <p>{status.discoveryWarning || error || t("quotaBlocked")}</p>
+              <p>
+                <a
+                  href={
+                    status.gbpAccessRequestUrl ||
+                    "https://developers.google.com/my-business/content/prereqs#request-access"
+                  }
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {t("requestAccess")}
+                </a>
+              </p>
+            </div>
+          ) : null}
 
           <section className="panel ads-toolbar-row">
             <label className="ads-field">
               <span>{t("location")}</span>
               <select
                 value={status.selectedLocation?.locationName || ""}
-                disabled={busy}
+                disabled={busy || !status.locations.length}
                 onChange={(e) => void selectLocation(e.target.value)}
               >
+                {!status.locations.length ? (
+                  <option value="">{t("noLocations")}</option>
+                ) : null}
                 {status.locations.map((l) => (
                   <option key={l.locationName} value={l.locationName}>
                     {l.title}
