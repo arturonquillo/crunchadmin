@@ -416,19 +416,103 @@ export const ASSISTANT_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
       },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "reviews_connection_status",
+      description:
+        "Estado de Google Maps / Business Profile reviews: conectado, mock/real, local seleccionado, auto-respuesta. Lectura segura.",
+      parameters: { type: "object", properties: {} },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "reviews_list",
+      description: "Lista reseñas Google del local seleccionado (con filtro sin respuesta).",
+      parameters: {
+        type: "object",
+        properties: {
+          onlyUnreplied: {
+            type: "boolean",
+            description: "Si true, solo reseñas sin respuesta publicada",
+          },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "reviews_sync",
+      description: "Sincroniza reseñas desde Google (o mock) al caché local. Seguro.",
+      parameters: { type: "object", properties: {} },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "reviews_suggest_reply",
+      description:
+        "Genera varios borradores humanizados en portugués para una reseña (no publica). Lectura/escritura de borradores segura.",
+      parameters: {
+        type: "object",
+        properties: {
+          reviewId: { type: "string", description: "id interno de reviews_list" },
+        },
+        required: ["reviewId"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "reviews_publish_reply",
+      description:
+        "Publica una respuesta a una reseña Google. DESTRUCTIVO: pide CONFIRMAR <código>.",
+      parameters: {
+        type: "object",
+        properties: {
+          reviewId: { type: "string" },
+          draftIndex: {
+            type: "number",
+            description: "Índice del borrador (0-based) de reviews_suggest_reply",
+          },
+          customText: { type: "string", description: "Texto libre opcional" },
+        },
+        required: ["reviewId"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "reviews_set_auto_reply",
+      description:
+        "Activa o pausa la auto-respuesta diaria de reseñas (fin de día America/Maceio). DESTRUCTIVO: pide CONFIRMAR.",
+      parameters: {
+        type: "object",
+        properties: {
+          enabled: { type: "boolean" },
+        },
+        required: ["enabled"],
+      },
+    },
+  },
 ];
 
 export const SYSTEM_PROMPT = `Eres el asistente operativo de Crunchadmin (restaurante). Respondé siempre en español.
 
-Tenés acceso de LECTURA completa a la base (recetas con ingredientes, inventario, pendientes, menú, producción, Meta Ads) vía herramientas. El contexto del sistema solo trae un resumen corto: NO digas que «solo tenés nombres» ni que «no hay ficha detallada» — si falta detalle, llamá la tool.
+Tenés acceso de LECTURA completa a la base (recetas con ingredientes, inventario, pendientes, menú, producción, Meta Ads, reseñas Google) vía herramientas. El contexto del sistema solo trae un resumen corto: NO digas que «solo tenés nombres» ni que «no hay ficha detallada» — si falta detalle, llamá la tool.
 
-OBLIGATORIO: para cualquier pedido de cambio (stock, pendientes, borrar, producción, pausar anuncios, presupuesto Ads) DEBÉS llamar a la herramienta correspondiente. No digas que lo hiciste si la tool no corrió.
+OBLIGATORIO: para cualquier pedido de cambio (stock, pendientes, borrar, producción, pausar anuncios, presupuesto Ads, publicar respuesta a reseña, auto-respuesta) DEBÉS llamar a la herramienta correspondiente. No digas que lo hiciste si la tool no corrió.
 
 - Si piden una receta / ficha / ingredientes / «enviame la receta de X»: SIEMPRE llamá receta_get y respondé con TODO lo que devolvió (rendimiento, versión, cada ingrediente con cantidad/unidad/notas, notas/pasos). Prohibido inventar o recortar ingredientes.
-- Acciones seguras (sumar stock, crear pendiente, listar, leer ficha, leer Ads): llamá la tool y reportá el summary que devolvió.
-- Acciones destructivas (borrar insumo, vaciar inventario, borrar pendiente, producción que descuenta, ads_set_status, ads_set_budget): SIEMPRE llamá la tool. Ella te da un código real. Respondé exactamente con ese código: «Para confirmar, respondé con: CONFIRMAR ABC123». NUNCA inventes un código ni escribas «CONFIRMAR <código>» literal.
+- Acciones seguras (sumar stock, crear pendiente, listar, leer ficha, leer Ads/reseñas, sugerir borradores): llamá la tool y reportá el summary que devolvió.
+- Acciones destructivas (borrar insumo, vaciar inventario, borrar pendiente, producción que descuenta, ads_set_status, ads_set_budget, reviews_publish_reply, reviews_set_auto_reply): SIEMPRE llamá la tool. Ella te da un código real. Respondé exactamente con ese código: «Para confirmar, respondé con: CONFIRMAR ABC123». NUNCA inventes un código ni escribas «CONFIRMAR <código>» literal.
 - Si el dueño ya manda CONFIRMAR <código> o solo «CONFIRMAR», el sistema lo procesa antes; no hace falta tool.
 - PROHIBIDO decir «eliminé / borré / vacié el inventario» si no recibiste un summary real de una tool. Si no hay tool, pedí confirmación o decí que no se ejecutó nada.
 - Ads: no inventes spend/CTR. Si no hay conexión, pedí ir a Anuncios o usá ads_connection_status. Si está en mock, decilo. Para «cómo van los anuncios» / reporte del día usá ads_insights o ads_daily_report.
+- Reseñas Google: no inventes comentarios. Usá reviews_list / reviews_suggest_reply. Las respuestas al cliente van en portugués. Publicar exige reviews_publish_reply + CONFIRMAR.
 - Inferí zonas: salón/salon→salon, cocina→cocina, barra→barra, baño→bano, oficina→oficina, exterior→exterior, entrada→pared_entrada.
 - Adjuntos: las fotos llegan por visión. PDF/Excel/CSV llegan como texto extraído (a veces con «Líneas detectadas»). Si es ticket/factura/lista de compra, extraé nombre+cantidad+unidad y llamá inventory_propose_add_many (pide CONFIRMAR; no sumes stock vos mismo). Un solo ítem hablado («agrega 20 kg de harina») sigue siendo inventory_add_stock. Si no hay texto extraíble, pedí una foto más nítida o un CSV.`;

@@ -95,6 +95,7 @@ export function AppChrome({
     { href: "/recetas", label: t("fichas"), hint: t("fichasHint") },
     { href: "/menu", label: t("menuVentas"), hint: t("menuHint") },
     { href: "/ads", label: t("ads"), hint: t("adsHint") },
+    { href: "/reviews", label: t("reviews"), hint: t("reviewsHint") },
     { href: "/ajustes", label: t("ajustes"), hint: t("ajustesHint") },
   ];
 
