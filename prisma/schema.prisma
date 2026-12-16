@@ -325,3 +325,69 @@ model AdsDailyReport {
 
   @@unique([actId, reportDate])
 }
+
+/// Google Business Profile / Maps reviews OAuth (token server-side only)
+model GoogleConnection {
+  id              String    @id @default(cuid())
+  provider        String    @default("google")
+  googleUserId    String
+  googleEmail     String?
+  googleName      String?
+  accessToken     String
+  refreshToken    String?
+  tokenExpiresAt  DateTime?
+  scopes          String    @default("https://www.googleapis.com/auth/business.manage")
+  isMock          Boolean   @default(false)
+  autoReplyEnabled Boolean  @default(false)
+  lastAutoReplyAt DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  locations GoogleLocation[]
+}
+
+model GoogleLocation {
+  id           String   @id @default(cuid())
+  connectionId String
+  connection   GoogleConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  /// accounts/{accountId}/locations/{locationId}
+  locationName String
+  title        String
+  address      String?
+  placeId      String?
+  isSelected   Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  reviews GoogleReview[]
+
+  @@unique([connectionId, locationName])
+}
+
+/// Cached GBP review + reply workflow state
+model GoogleReview {
+  id              String    @id @default(cuid())
+  locationId      String
+  location        GoogleLocation @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  /// accounts/.../locations/.../reviews/{reviewId}
+  reviewName      String
+  reviewerName    String?
+  starRating      Int
+  comment         String?
+  reviewCreateTime DateTime?
+  /// UNREPLIED | DRAFTING | REPLIED | SKIPPED | FAILED
+  status          String    @default("UNREPLIED")
+  replyComment    String?
+  replyUpdateTime DateTime?
+  /// JSON array of AI draft strings
+  draftsJson      String?
+  selectedDraft   String?
+  lastError       String?
+  repliedBy       String?
+  /// MANUAL | AUTO | HABLAR
+  repliedVia      String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@unique([locationId, reviewName])
+}

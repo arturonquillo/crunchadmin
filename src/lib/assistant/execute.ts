@@ -18,6 +18,16 @@ import {
   confirmAdsSetBudget,
   confirmAdsSetStatus,
 } from "@/lib/assistant/ads-execute";
+import {
+  confirmReviewsPublishReply,
+  confirmReviewsSetAutoReply,
+  reviewsConnectionStatus,
+  reviewsList,
+  reviewsPublishReply,
+  reviewsSetAutoReply,
+  reviewsSuggestReply,
+  reviewsSync,
+} from "@/lib/assistant/reviews-execute";
 
 export type ToolResult = {
   ok: boolean;
@@ -752,6 +762,24 @@ export async function executeAssistantTool(
       case "ads_daily_report":
         result = await adsDailyReportTool(args as never);
         break;
+      case "reviews_connection_status":
+        result = await reviewsConnectionStatus();
+        break;
+      case "reviews_list":
+        result = await reviewsList(args as never);
+        break;
+      case "reviews_sync":
+        result = await reviewsSync();
+        break;
+      case "reviews_suggest_reply":
+        result = await reviewsSuggestReply(args as never);
+        break;
+      case "reviews_publish_reply":
+        result = await reviewsPublishReply(args as never);
+        break;
+      case "reviews_set_auto_reply":
+        result = await reviewsSetAutoReply(args as never);
+        break;
       default:
         result = { ok: false, summary: `Herramienta desconocida: ${name}` };
     }
@@ -816,6 +844,12 @@ async function executeConfirmedActionInner(kind: string, payload: Record<string,
   }
   if (kind === "ads_set_budget") {
     return confirmAdsSetBudget(payload);
+  }
+  if (kind === "reviews_publish_reply") {
+    return confirmReviewsPublishReply(payload);
+  }
+  if (kind === "reviews_set_auto_reply") {
+    return confirmReviewsSetAutoReply(payload);
   }
   if (kind === "produccion_confirm") {
     // Delegate to internal production POST logic via direct prisma (mirror API)
